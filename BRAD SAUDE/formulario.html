@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Simulação — Black Friday Saúde</title>
+<style>
+  body { margin:0; height:100vh; background:url('hero.jpg2.PNG') no-repeat center center fixed; background-size:cover;
+         display:flex; align-items:center; justify-content:center; font-family:Arial, sans-serif; color:#fff; }
+  form {
+    background:#fff; padding:30px; border-radius:12px; width:90%; max-width:420px; box-shadow:0 8px 30px rgba(0,0,0,.35); color:#222;
+  }
+  h2{color:#5a0e1d;margin:0 0 10px}
+  label{display:block;font-weight:700;margin-top:12px;text-align:left}
+  input{width:100%;padding:10px;border-radius:8px;border:1px solid #ccc;margin-top:6px}
+  button{width:100%;margin-top:18px;padding:12px;background:#c03743;border:none;color:#fff;border-radius:10px;font-weight:800;cursor:pointer}
+</style>
+</head>
+<body>
+  <form id="simulacao">
+    <h2>Simule seu desconto</h2>
+
+    <label for="cpf">CPF</label>
+    <input id="cpf" name="cpf" type="text" required>
+
+    <label for="valor">Valor da mensalidade de novembro</label>
+    <input id="valor" name="valor" type="text" required>
+
+    <label for="telefone">Celular para contato</label>
+    <input id="telefone" name="telefone" type="tel" required>
+
+    <button type="submit">CALCULAR DESCONTO</button>
+  </form>
+
+<script>
+  // Máscaras/formatadores simples
+  const cpfEl = document.getElementById('cpf');
+  cpfEl.addEventListener('input', () => {
+    cpfEl.value = cpfEl.value.replace(/\D/g,'').slice(0,11);
+  });
+
+  const valorEl = document.getElementById('valor');
+  valorEl.addEventListener('input', () => {
+    let v = valorEl.value.replace(/\D/g,'');
+    if(!v){ valorEl.value = ''; return; }
+    valorEl.value = (Number(v)/100).toLocaleString('pt-BR',{style:'currency', currency:'BRL'});
+  });
+
+  const telEl = document.getElementById('telefone');
+  telEl.addEventListener('input', () => {
+    let v = telEl.value.replace(/\D/g,'').slice(0,11);
+    if(v.length > 6) telEl.value = `(${v.slice(0,2)}) ${v.slice(2,7)}-${v.slice(7)}`;
+    else if(v.length > 2) telEl.value = `(${v.slice(0,2)}) ${v.slice(2)}`;
+    else telEl.value = v;
+  });
+
+  // BroadcastChannel nome (mesmo no admin.html)
+  const CHANNEL_NAME = 'simulacoes_channel';
+
+  document.getElementById('simulacao').addEventListener('submit', (e) => {
+    e.preventDefault();
+
+    const payload = {
+      cpf: cpfEl.value.trim(),
+      valor: valorEl.value.trim(),
+      telefone: telEl.value.trim(),
+      ts: new Date().toISOString()
+    };
+
+    // salva no localStorage
+    let arr = [];
+    try { arr = JSON.parse(localStorage.getItem('simulacoes') || '[]'); } catch(err){ arr = []; }
+    arr.unshift(payload);
+    if(arr.length > 1000) arr = arr.slice(0,1000);
+    localStorage.setItem('simulacoes', JSON.stringify(arr));
+
+    // envia notificação via BroadcastChannel (se suportado)
+    try {
+      if ('BroadcastChannel' in window) {
+        const bc = new BroadcastChannel(CHANNEL_NAME);
+        bc.postMessage({ type: 'new_simulacao', data: payload });
+        bc.close();
+      } else {
+        // fallback: use localStorage signaling (write a timestamp key)
+        localStorage.setItem('simulacoes_signal', JSON.stringify({ ts: new Date().toISOString() }));
+      }
+    } catch(err) {
+      console.warn('BroadcastChannel falhou:', err);
+    }
+
+    // redireciona para a página final
+    setTimeout(() => {
+      window.location.href = 'final.html';
+    }, 300);
+  });
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
+

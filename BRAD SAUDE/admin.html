@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Painel Admin — Simulações (Teste)</title>
+<style>
+  body{font-family:Arial, sans-serif; margin:20px; background:#f6f6f8; color:#222}
+  .wrap{max-width:1100px;margin:0 auto}
+  h1{color:#5a0e1d}
+  .login{margin-bottom:16px}
+  input[type="password"]{padding:8px;width:280px;border-radius:6px;border:1px solid #ccc}
+  button{padding:8px 12px;border-radius:6px;background:#c03743;color:#fff;border:none;cursor:pointer;margin-left:8px}
+  .controls{margin-top:12px;display:flex;gap:8px;align-items:center}
+  table{width:100%;border-collapse:collapse;margin-top:18px}
+  th,td{border:1px solid #e6e6e6;padding:10px;text-align:left;font-size:14px}
+  th{background:#fff5f6;color:#5a0e1d}
+  .toast{position:fixed;right:20px;bottom:20px;background:#0a8f47;color:#fff;padding:10px 14px;border-radius:8px;display:none}
+  .small{font-size:13px;color:#666}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Painel Admin — Simulações (Teste)</h1>
+
+    <div id="loginBox" class="login">
+      <label class="small">Senha de administrador (teste):
+        <input id="pwd" type="password" placeholder="Digite a senha de teste">
+      </label>
+      <button id="btnLogin">Entrar</button>
+      <div class="small" style="margin-top:8px">Senha padrão: <strong>testeadm123</strong></div>
+    </div>
+
+    <div id="panel" style="display:none">
+      <div class="controls">
+        <button id="btnRefresh">Atualizar</button>
+        <button id="btnExport">Exportar CSV</button>
+        <button id="btnClear">Limpar todos</button>
+        <div style="flex:1"></div>
+        <div class="small">Dados armazenados localmente (apenas para testes)</div>
+      </div>
+
+      <div id="tableWrap"></div>
+    </div>
+
+    <div id="emptyBox" class="small" style="margin-top:18px; display:none">
+      Nenhuma simulação encontrada no armazenamento local. Faça um envio para testar.
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+<script>
+  const TEST_PASSWORD = 'testeadm123';
+  const CHANNEL_NAME = 'simulacoes_channel';
+
+  const loginBox = document.getElementById('loginBox');
+  const panel = document.getElementById('panel');
+  const emptyBox = document.getElementById('emptyBox');
+  const btnLogin = document.getElementById('btnLogin');
+  const pwd = document.getElementById('pwd');
+  const toast = document.getElementById('toast');
+
+  function escapeHtml(s){ return String(s||'').replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+  function fmtDate(iso){
+    if(!iso) return '-';
+    try { return new Date(iso).toLocaleString(); } catch(e){ return iso; }
+  }
+
+  function loadAndRender(){
+    let arr = [];
+    try { arr = JSON.parse(localStorage.getItem('simulacoes') || '[]'); } catch(e){ arr = []; }
+    const wrap = document.getElementById('tableWrap');
+    if(!arr || arr.length === 0){
+      wrap.innerHTML = '';
+      panel.style.display = 'none';
+      emptyBox.style.display = 'block';
+      return;
+    }
+    emptyBox.style.display = 'none';
+    panel.style.display = 'block';
+
+    let html = '<table><thead><tr><th>#</th><th>CPF</th><th>Valor</th><th>Telefone</th><th>Data/Hora</th></tr></thead><tbody>';
+    arr.forEach((it, idx) => {
+      html += `<tr>
+        <td>${idx+1}</td>
+        <td>${escapeHtml(it.cpf)}</td>
+        <td>${escapeHtml(it.valor)}</td>
+        <td>${escapeHtml(it.telefone)}</td>
+        <td>${fmtDate(it.ts)}</td>
+      </tr>`;
+    });
+    html += '</tbody></table>';
+    wrap.innerHTML = html;
+  }
+
+  function showToast(msg){
+    toast.textContent = msg;
+    toast.style.display = 'block';
+    setTimeout(()=> toast.style.display = 'none', 2500);
+  }
+
+  btnLogin.addEventListener('click', () => {
+    if(pwd.value === TEST_PASSWORD){
+      loginBox.style.display = 'none';
+      panel.style.display = 'block';
+      loadAndRender();
+      setupListener();
+    } else {
+      alert('Senha incorreta.');
+    }
+  });
+
+  document.getElementById('btnRefresh').addEventListener('click', loadAndRender);
+
+  document.getElementById('btnExport').addEventListener('click', () => {
+    let arr = [];
+    try { arr = JSON.parse(localStorage.getItem('simulacoes') || '[]'); } catch(e){ arr = []; }
+    if(!arr || arr.length === 0){ alert('Sem dados para exportar.'); return; }
+    const header = ['cpf','valor','telefone','ts'];
+    const rows = arr.map(r => header.map(h => `"${(r[h]||'').toString().replace(/"/g,'""')}"`).join(','));
+    const csv = [header.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = 'simulacoes.csv'; document.body.appendChild(a); a.click();
+    setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); }, 500);
+  });
+
+  document.getElementById('btnClear').addEventListener('click', () => {
+    if(!confirm('Apagar todos os envios do armazenamento local?')) return;
+    localStorage.removeItem('simulacoes');
+    loadAndRender();
+    showToast('Dados apagados.');
+  });
+
+  // Configura listener com BroadcastChannel e fallback via localStorage event
+  function setupListener(){
+    if('BroadcastChannel' in window){
+      try {
+        const bc = new BroadcastChannel(CHANNEL_NAME);
+        bc.onmessage = (ev) => {
+          if(ev && ev.data && ev.data.type === 'new_simulacao'){
+            loadAndRender();
+            showToast('Novo envio recebido');
+          }
+        };
+      } catch(err) {
+        console.warn('Erro BroadcastChannel:', err);
+      }
+    } else {
+      // fallback: ouve storage event (quando outra aba altera localStorage)
+      window.addEventListener('storage', (ev) => {
+        if(ev.key === 'simulacoes' || ev.key === 'simulacoes_signal'){
+          loadAndRender();
+          showToast('Novo envio detectado (fallback)');
+        }
+      });
+    }
+  }
+
+  // Nota: só ativa listener após login (para evitar exposições)
+</script>
+</body>
+</html>
+
